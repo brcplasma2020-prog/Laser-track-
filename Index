@@ -1,0 +1,391 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>Laser, Nesting and Metal Track</title>
+<meta name="claude:search" content="A sheet metal quoting tool for laser cutting and press brake work. Load a STEP (.step or .stp) or DXF file and the page reads the part size and estimates material, laser cutting, bending, setup and total cost per part. Editable machine rates, material prices and cutting speeds. Works on phone and desktop, similar to a quick-quote tool for fabrication shops.">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<style>
+:root{--bg:#f6f6f3;--card:#fff;--tx:#1d1d1b;--mu:#6b6b66;--ac:#0b6b5c;--bd:#dcdcd5;box-sizing:border-box;padding-top:env(safe-area-inset-top,0px);padding-bottom:env(safe-area-inset-bottom,0px)}
+@media (prefers-color-scheme:dark){:root:not([data-theme="light"]){--bg:#141413;--card:#201f1d;--tx:#eeeee8;--mu:#a2a29a;--ac:#4fc3ad;--bd:#3a3935}}
+:root[data-theme="dark"]{--bg:#141413;--card:#201f1d;--tx:#eeeee8;--mu:#a2a29a;--ac:#4fc3ad;--bd:#3a3935}
+html{scroll-padding-top:env(safe-area-inset-top,0px)}
+*{box-sizing:border-box}
+body{margin:0;background:var(--bg);color:var(--tx);font:15px/1.45 system-ui,-apple-system,"Segoe UI",Roboto,sans-serif;padding:12px;max-width:760px;margin-inline:auto}
+h1{font-size:20px;margin:6px 0 2px}h2{font-size:15px;margin:0 0 8px}
+.sub,.note{color:var(--mu);font-size:13px}.sub{margin:0 0 12px}.note{margin-top:8px}
+.card{background:var(--card);border:1px solid var(--bd);border-radius:12px;padding:12px;margin-bottom:12px}
+.grid{display:grid;grid-template-columns:repeat(auto-fit,minmax(140px,1fr));gap:10px}
+label{display:block;font-size:12px;color:var(--mu);margin-bottom:3px}
+input,select{width:100%;padding:9px;border:1px solid var(--bd);border-radius:8px;background:var(--bg);color:var(--tx);font:inherit}
+input[type=file]{padding:12px;border-style:dashed}
+.big{font-size:30px;font-weight:700;color:var(--ac)}
+table{width:100%;border-collapse:collapse}td,th{padding:6px 4px;text-align:left;border-bottom:1px solid var(--bd)}td:last-child,th:last-child{text-align:right}
+.wrap{overflow-x:auto;margin-bottom:8px}.tbl input{padding:6px;min-width:70px}
+button{padding:9px 14px;border-radius:8px;border:1px solid var(--bd);background:var(--card);color:var(--tx);font:inherit}
+.tabs{display:flex;gap:6px;overflow-x:auto;margin-bottom:12px}.tabs button{white-space:nowrap}.tabs button.on{background:var(--ac);color:var(--bg);border-color:var(--ac)}
+</style>
+</head>
+<body>
+<h1>Laser and Brake Estimator</h1>
+<p class="sub">Load a .step, .stp or .dxf file for a quick sheet metal cost estimate. The file never leaves your device.</p>
+
+<div class="tabs"><button id="b-q" class="on">Laser pricing</button><button id="b-r">Recipes</button><button id="b-p">Multi-part</button><button id="b-n">Nesting</button><button id="b-m">Metal Track</button></div>
+<div class="pane" id="t-q">
+<div class="card"><input type="file" id="f" accept=".step,.stp,.dxf,.STEP,.STP,.DXF"><div id="geo" class="note">No file loaded yet.</div></div>
+
+<div class="card"><h2>Job</h2>
+<div class="grid">
+<div><label>Material</label><select id="mt"></select></div>
+<div><label>Cutting recipe</label><select id="rcp"></select></div>
+<div><label>Quantity</label><input id="qty" type="number" min="1" value="25"></div>
+<div><label>Thickness (mm)</label><input id="th" type="number" step="any" placeholder="auto"></div>
+<div><label>Bends per part</label><input id="bn" type="number" min="0" value="0"></div>
+<div><label>Blank length (mm)</label><input id="bl" type="number" step="any" placeholder="auto"></div>
+<div><label>Blank width (mm)</label><input id="bw" type="number" step="any" placeholder="auto"></div>
+<div><label>Cut length (mm)</label><input id="cl" type="number" step="any" placeholder="auto"></div>
+<div><label>Holes and cutouts</label><input id="ho" type="number" min="0" placeholder="auto"></div>
+<div><label>Units in file</label><select id="un"><option value="auto">Auto-detect</option><option value="1">mm</option><option value="25.4">inch</option><option value="1000">m</option></select></div>
+<div><label>Lead-in and lead-out per pierce (mm)</label><input id="ld" type="number" value="4"></div>
+<div><label>Shared edge (% of cut removed)</label><input id="sh" type="number" value="0"></div>
+<div><label>Scan cutting (thin sheet)</label><select id="sc"><option value="0">Off</option><option value="1">On</option></select></div>
+<div><label>File is pre-nested</label><select id="pn"><option value="0">No</option><option value="1">Yes</option></select></div>
+<div><label>Parts in the file</label><input id="pc" type="number" min="1" value="1"></div>
+</div>
+<p class="note">Leave a field blank to use the value read from the file. For a part that is already bent, enter the flat blank size, bend count and thickness yourself, because a bent part’s box is smaller than its flat blank.</p></div>
+
+<div class="card"><h2>Estimate</h2><div class="big" id="tot">–</div><div class="note" id="per"></div><table id="bk"></table><div style="margin-top:10px"><button id="nb">Nest on stock sheet</button> <button id="dl" hidden>Download DXF</button></div><div id="nr" class="note"></div><div id="dm" class="note"></div></div>
+
+<div class="card"><h2>Rates and prices</h2>
+<div class="wrap"><table class="tbl" id="mtab"></table></div>
+<div class="grid">
+<div><label>Shop overhead ($/hr)</label><input data-s="oh" type="number" value="75"></div>
+<div><label>Laser markup (x)</label><input data-s="mk" type="number" step="any" value="1.2"></div>
+<div><label>Electricity ($/kWh)</label><input data-s="el" type="number" step="any" value="0.08"></div>
+<div><label>O2 cylinder ($)</label><input data-s="g2" type="number" value="480"></div>
+<div><label>N2 cylinder ($)</label><input data-s="gn" type="number" value="575"></div>
+<div><label>O2 tank rent ($/mo)</label><input data-s="t2" type="number" value="200"></div>
+<div><label>N2 tank rent ($/mo)</label><input data-s="tn" type="number" value="400"></div>
+<div><label>Laser cost ($)</label><input data-s="mc" type="number" value="150000"></div>
+<div><label>Laser amortization (hours)</label><input data-s="mh" type="number" value="3000"></div>
+<div><label>Pierce time (sec each)</label><input data-s="pz" type="number" step="any" value="0"></div>
+<div><label>Brake rate (per hour)</label><input data-s="br" type="number" value="90"></div>
+<div><label>Laser setup (min per job)</label><input data-s="ls" type="number" value="15"></div>
+<div><label>Brake setup (min per job)</label><input data-s="bs" type="number" value="30"></div>
+<div><label>Seconds per bend</label><input data-s="bt" type="number" value="20"></div>
+<div><label>Handling per part (sec)</label><input data-s="hd" type="number" value="30"></div>
+<div><label>Sheet utilization (%)</label><input data-s="ut" type="number" value="70"></div>
+<div><label>Programming per job</label><input data-s="pf" type="number" value="40"></div>
+<div><label>Margin (%)</label><input data-s="mg" type="number" value="25"></div>
+<div><label>Currency symbol</label><input data-s="cu" value="$"></div>
+<div><label>Scan cutting speed factor</label><input data-s="sk" type="number" step="any" value="1.8"></div>
+<div><label>Scan cutting pierce factor</label><input data-s="sp" type="number" step="any" value="0.3"></div>
+<div><label>Nest spacing (mm)</label><input data-s="gp" type="number" step="any" value="5"></div>
+<div><label>Nest grid size (mm)</label><input data-s="gr" type="number" step="any" value="4"></div>
+</div>
+<p class="note">Laser cost comes from your cutting recipes at 80% cutting efficiency, the same as your Laser Pricing app. Margin is not added on top of laser cost. Rates save on this device. <button id="rs">Reset defaults</button></p></div>
+
+<p class="note">Treat results as a quick quote, not a final price. Cut length and hole count come from the geometry in the file and can be off for bent parts, so check and override them.</p>
+</div>
+<div class="pane" id="t-r" hidden>
+<div class="card"><h2>New recipe</h2><div class="grid"><div><label>Name</label><input id="nrn" placeholder="e.g. 1/4” SS · N2"></div><div><label>Gas</label><select id="nrg"><option>O2</option><option>N2</option></select></div><div><label>Nozzle (mm)</label><input id="nrz" type="number" step="any" value="1.4"></div><div><label>Pressure (bar)</label><input id="nrp" type="number" step="any" value="10"></div><div><label>Speed (m/min)</label><input id="nrs" type="number" step="any" value="10"></div><div><label>Consumables ($/hr)</label><input id="nrc" type="number" step="any" value="15"></div></div><div style="margin-top:10px"><button id="ra">Add recipe</button></div><div id="rm" class="note"></div><p class="note">The gas is chosen here and cannot be changed afterwards. The gas constant is locked to the gas: O2 0.55, N2 0.6.</p></div>
+<div class="card"><h2>Cutting recipes</h2><div class="wrap"><table class="tbl" id="rct"></table></div><p class="note">The same recipes as your Laser Pricing app, sorted by material and thickness. Speed is in m/min. The quote picks the recipe closest to the thickness you enter, and you can change it in the job card. Nothing in the list can be changed until you press Edit on that row. Delete is inside Edit and needs two taps.</p></div>
+</div>
+<div class="pane" id="t-p" hidden>
+<div class="card"><h2>Job parts</h2><input type="file" id="mf" accept=".dxf,.DXF" multiple><div id="pm" class="note"></div><div class="wrap"><table class="tbl" id="pl"></table></div><p class="note">Add one DXF per part and set the quantity. Material, thickness and rates come from the Laser pricing tab. Bends are not included here.</p></div>
+<div class="card"><h2>Job quote</h2><div class="big" id="mt2">–</div><table id="mq"></table></div>
+</div>
+<div class="pane" id="t-n" hidden>
+<div class="card"><h2>True shape nesting</h2><p class="note">Nests the parts from the Multi-part tab, or the single DXF from the Laser pricing tab if that list is empty. Parts can sit inside each other’s holes and turn in 90° steps. Sheets come from Metal Track.</p><button id="nb2">Nest</button> <button id="dl2" hidden>Download DXF</button> <button id="ded" hidden>Remove used sheets from Metal Track</button><div id="nr2" class="note"></div><div id="dm2" class="note"></div></div>
+</div>
+<div class="pane" id="t-m" hidden>
+<div class="card"><h2>Stock sheets</h2><div class="wrap"><table class="tbl" id="inv"></table></div><button id="ia">Add sheet size</button><p class="note">Nesting picks the cheapest sheet here that matches the material and thickness. Sizes are in mm.</p></div>
+<div class="card"><h2>Metal Track link</h2><div class="grid"><div><label>Shop ID (shown at the top of Metal Track)</label><input id="sid" value="MS-336E"></div><div><label>Metal Track address</label><input id="murl" value="https://brcplasma2020-prog.github.io/"></div></div><div style="margin-top:10px"><button id="rf">Refresh stock from Metal Track</button> <button id="lm">Load Metal Track below</button></div><div id="ms" class="note"></div><p class="note">Sheet Metal and Plate items with a size like 4x8 ft and a name like CS 10 GA or SS .25 are used for nesting. Anything else is skipped. On the pricing tab enter thickness in mm, for example 3.4 for 10 ga.</p></div>
+<div class="card"><iframe id="mtf" title="Metal Track" style="width:100%;height:70vh;border:1px solid var(--bd);border-radius:12px;background:#030712"></iframe></div>
+</div>
+
+<script>
+const DEF={m:{"Mild steel":{d:7.85,p:1.2,k:20700},"Stainless 304":{d:8.0,p:4.5,k:16000},"Aluminum 5052":{d:2.68,p:5,k:17000},"Galvanized":{d:7.85,p:1.5,k:19000}},
+s:{lr:140,br:90,ls:15,bs:30,bt:20,hd:30,ut:70,pf:40,mg:25,cu:"$",sk:1.8,sp:.3,gp:5,gr:4,oh:75,mk:1.2,el:.08,g2:480,gn:575,t2:200,tn:400,mc:150000,mh:3000,pz:0}};
+let S=JSON.parse(JSON.stringify(DEF)),G=null;
+try{const x=localStorage.getItem("smx");if(x)S=Object.assign(JSON.parse(JSON.stringify(DEF)),JSON.parse(x))}catch(e){}
+const $=i=>document.getElementById(i),sv=()=>{try{localStorage.setItem("smx",JSON.stringify(S))}catch(e){}};
+function build(){const c=$("mt").value;
+ $("mt").innerHTML=Object.keys(S.m).map(k=>`<option>${k}</option>`).join("");if(S.m[c])$("mt").value=c;
+ $("mtab").innerHTML="<tr><th>Material</th><th>Density g/cm³</th><th>Price/kg</th></tr>"+Object.entries(S.m).map(([k,v])=>`<tr><td>${k}</td>${["d","p"].map(f=>`<td><input data-t="${k}" data-k="${f}" type="number" step="any" value="${v[f]}"></td>`).join("")}</tr>`).join("");
+ document.querySelectorAll("[data-s]").forEach(e=>e.value=S.s[e.dataset.s]??DEF.s[e.dataset.s])}
+document.addEventListener("input",e=>{const t=e.target;
+ if(t.dataset.t){S.m[t.dataset.t][t.dataset.k]=+t.value||0;sv()}
+ if(t.dataset.s){S.s[t.dataset.s]=t.dataset.s==="cu"?t.value:(+t.value||0);sv()}calc()});
+$("rs").onclick=()=>{S=JSON.parse(JSON.stringify(DEF));sv();build();calc()};
+
+function parse(txt){
+ txt=txt.replace(/\/\*[\s\S]*?\*\//g,"");
+ const pts={},re=/#(\d+)\s*=\s*CARTESIAN_POINT\s*\(\s*'[^']*'\s*,\s*\(([^)]*)\)/g;let m;
+ while((m=re.exec(txt)))pts[m[1]]=m[2].split(",").map(parseFloat);
+ const vs=[],rv=/VERTEX_POINT\s*\(\s*'[^']*'\s*,\s*#(\d+)\s*\)/g;
+ while((m=rv.exec(txt)))if(pts[m[1]])vs.push(pts[m[1]]);
+ let src=(vs.length?vs:Object.values(pts)).filter(p=>p.length>=3&&p.every(isFinite));
+ if(!src.length)throw new Error("No geometry found in this file.");
+ const mn=[1e99,1e99,1e99],mx=[-1e99,-1e99,-1e99];
+ for(const p of src)for(let i=0;i<3;i++){if(p[i]<mn[i])mn[i]=p[i];if(p[i]>mx[i])mx[i]=p[i]}
+ let u=1,ut="mm (assumed)";
+ if(/CONVERSION_BASED_UNIT\s*\(\s*'INCH'/i.test(txt)){u=25.4;ut="inch"}
+ else{const r=/LENGTH_UNIT\s*\(\s*\)\s*NAMED_UNIT\s*\(\s*\*\s*\)\s*SI_UNIT\s*\(\s*(\.\w+\.|\$)\s*,\s*\.METRE\.\s*\)/i.exec(txt);
+  if(r){const p=r[1].toUpperCase();if(p===".MILLI.")ut="mm";else if(p==="$"){u=1000;ut="m"}else if(p===".CENTI."){u=10;ut="cm"}}}
+ const rad=[],rc=/\bCIRCLE\s*\(\s*'[^']*'\s*,\s*#\d+\s*,\s*([-+\dEe.]+)\s*\)/g;
+ while((m=rc.exec(txt))){const r=parseFloat(m[1]);if(isFinite(r))rad.push(r)}
+ return{mn,mx,u,ut,rad,n:src.length}}
+function parseDxf(txt){
+ if(/^AutoCAD Binary DXF/.test(txt))throw new Error("Binary DXF. Save it as ASCII DXF.");
+ const R=txt.split(/\r?\n/),P=[];
+ for(let i=0;i+1<R.length;i+=2)P.push([parseInt(R[i]),R[i+1].trim()]);
+ let u=1,ut="mm (assumed)";
+ const iu=P.findIndex(p=>p[0]===9&&p[1]==="$INSUNITS");
+ if(iu>=0){const mp={1:[25.4,"inch"],2:[304.8,"ft"],4:[1,"mm"],5:[10,"cm"],6:[1000,"m"]}[+P[iu+1][1]];if(mp){u=mp[0];ut=mp[1]}}
+ const s=P.findIndex((p,i)=>p[0]===2&&p[1]==="ENTITIES"&&P[i-1]&&P[i-1][1]==="SECTION");
+ if(s<0)throw new Error("No drawing entities found.");
+ const E=[];let cur=null;
+ for(let i=s+1;i<P.length;i++){const[c,v]=P[i];if(c===0){if(v==="ENDSEC")break;cur={t:v,d:[]};E.push(cur)}else if(cur)cur.d.push([c,v])}
+ const f=(e,c)=>{const x=e.d.find(a=>a[0]===c);return x?parseFloat(x[1]):0},all=(e,c)=>e.d.filter(a=>a[0]===c).map(a=>parseFloat(a[1]));
+ let mnx=1e99,mny=1e99,mxx=-1e99,mxy=-1e99,cut=0,cont=0;const ents=[];
+ const add=(x,y)=>{if(x<mnx)mnx=x;if(x>mxx)mxx=x;if(y<mny)mny=y;if(y>mxy)mxy=y};
+ const par={},fd=k=>{par[k]??=k;while(par[k]!==k){par[k]=par[par[k]];k=par[k]}return k};
+ const key=(x,y)=>Math.round(x*100)+","+Math.round(y*100);
+ const seg=(x1,y1,x2,y2,len)=>{cut+=len;const a=fd(key(x1,y1)),b=fd(key(x2,y2));par[a]=b};
+ const arc=(cx,cy,r,a1,sw,n)=>{const p=[];for(let i=0;i<=n;i++){const a=a1+sw*i/n;p.push([cx+r*Math.cos(a),cy+r*Math.sin(a)])}return p};
+ const bul=(x1,y1,x2,y2,b)=>{if(!b)return null;const th=4*Math.atan(b),dx=x2-x1,dy=y2-y1,c=Math.hypot(dx,dy);if(!c)return null;const o=c/2*(1-b*b)/(2*b),cx=(x1+x2)/2-dy/c*o,cy=(y1+y2)/2+dx/c*o,r=Math.hypot(x1-cx,y1-cy);return{pts:arc(cx,cy,r,Math.atan2(y1-cy,x1-cx),th,16),len:r*Math.abs(th)}};
+ const poly=(V,closed)=>{ents.push({t:"P",V:V.map(a=>a.slice()),c:closed});const n=V.length,m=closed?n:n-1;
+  for(let i=0;i<m;i++){const a=V[i],b=V[(i+1)%n],bl=bul(a[0],a[1],b[0],b[1],a[2]),len=bl?bl.len:Math.hypot(b[0]-a[0],b[1]-a[1]);
+   add(a[0],a[1]);add(b[0],b[1]);if(bl)bl.pts.forEach(p=>add(p[0],p[1]));
+   if(closed)cut+=len;else seg(a[0],a[1],b[0],b[1],len)}
+  if(closed&&n>1)cont++};
+ for(let i=0;i<E.length;i++){const e=E[i],t=e.t,ly=(e.d.find(a=>a[0]===8)||[0,""])[1];
+  if(/^defpoints$/i.test(ly))continue;
+  if(t==="LINE"){const a=f(e,10),b=f(e,20),c=f(e,11),d=f(e,21);ents.push({t:"L",x1:a,y1:b,x2:c,y2:d});add(a,b);add(c,d);seg(a,b,c,d,Math.hypot(c-a,d-b))}
+  else if(t==="CIRCLE"){const x=f(e,10),y=f(e,20),r=f(e,40);ents.push({t:"C",x,y,r});add(x-r,y-r);add(x+r,y+r);cut+=2*Math.PI*r;cont++}
+  else if(t==="ARC"){const x=f(e,10),y=f(e,20),r=f(e,40),a1=f(e,50)*Math.PI/180;let sw=f(e,51)*Math.PI/180-a1;if(sw<=0)sw+=2*Math.PI;ents.push({t:"A",x,y,r,a1:f(e,50),a2:f(e,51)});const p=arc(x,y,r,a1,sw,24);p.forEach(q=>add(q[0],q[1]));seg(p[0][0],p[0][1],p[24][0],p[24][1],r*sw)}
+  else if(t==="LWPOLYLINE"){const V=[];e.d.forEach(a=>{if(a[0]===10)V.push([parseFloat(a[1]),0,0]);else if(a[0]===20&&V.length)V[V.length-1][1]=parseFloat(a[1]);else if(a[0]===42&&V.length)V[V.length-1][2]=parseFloat(a[1])});poly(V,(f(e,70)&1)===1)}
+  else if(t==="POLYLINE"){const V=[];let j=i+1;while(j<E.length&&E[j].t==="VERTEX"){V.push([f(E[j],10),f(E[j],20),f(E[j],42)]);j++}poly(V,(f(e,70)&1)===1);i=j-1}
+  else if(t==="SPLINE"){const fit=all(e,11).length>0,xs=fit?all(e,11):all(e,10),ys=fit?all(e,21):all(e,20);let len=0;for(let k=0;k<xs.length;k++){add(xs[k],ys[k]);if(k)len+=Math.hypot(xs[k]-xs[k-1],ys[k]-ys[k-1])}ents.push({t:"P",V:xs.map((x,k)=>[x,ys[k],0]),c:false});if(xs.length>1)seg(xs[0],ys[0],xs[xs.length-1],ys[ys.length-1],len)}
+  else if(t==="ELLIPSE"){const cx=f(e,10),cy=f(e,20),mx=f(e,11),my=f(e,21),ra=f(e,40),a=f(e,41),b2=f(e,42)||2*Math.PI;let sw=b2-a;if(sw<=0)sw+=2*Math.PI;const mj=Math.hypot(mx,my),rot=Math.atan2(my,mx),N=48;let len=0,pr=null,first=null;const ep=[];for(let k=0;k<=N;k++){const q=a+sw*k/N,px=mj*Math.cos(q),py=mj*ra*Math.sin(q),x=cx+px*Math.cos(rot)-py*Math.sin(rot),y=cy+px*Math.sin(rot)+py*Math.cos(rot);add(x,y);ep.push([x,y,0]);if(pr)len+=Math.hypot(x-pr[0],y-pr[1]);pr=[x,y];if(!first)first=[x,y]}ents.push({t:"P",V:ep,c:false});if(Math.abs(sw-2*Math.PI)<1e-6){cut+=len;cont++}else seg(first[0],first[1],pr[0],pr[1],len)}
+ }
+ if(mnx>1e98)throw new Error("No cuttable geometry found. Check that the part is drawn with lines, arcs, circles or polylines.");
+ cont+=new Set(Object.keys(par).map(fd)).size;
+ return{mn:[mnx,mny,0],mx:[mxx,mxy,0],u,ut,rad:[],n:E.length,dxf:{cut,contours:cont,ents}}}
+$("f").onchange=async e=>{const f=e.target.files[0];if(!f)return;
+ try{const tx=await f.text();G=/\.dxf$/i.test(f.name)?parseDxf(tx):parse(tx);G.name=f.name}catch(x){G=null;$("geo").textContent="Could not read file: "+x.message}calc()};
+
+const num=i=>{const v=parseFloat($(i).value);return isFinite(v)?v:null};
+function calc(){
+ if(!G){$("tot").textContent="–";$("per").textContent="";$("bk").innerHTML="";return}
+ const sel=$("un").value,u=sel==="auto"?G.u:+sel,s={...DEF.s,...S.s},mt=S.m[$("mt").value];if(!mt)return;
+ const d=[0,1,2].map(i=>(G.mx[i]-G.mn[i])*u).sort((a,b)=>b-a);
+ const t=num("th")||(d[2]>0.01?d[2]:3),L=num("bl")||d[0],W=num("bw")||d[1];
+ const holesAuto=G.dxf?Math.max(0,G.dxf.contours-1):Math.floor(G.rad.length/2),holeLen=G.rad.reduce((a,r)=>a+2*Math.PI*r*u,0)/2;
+ const clAuto=G.dxf?G.dxf.cut*u:2*(L+W)+holeLen,cl=num("cl")||clAuto,ho=num("ho")??holesAuto;
+ const bends=Math.max(0,num("bn")||0),q=Math.max(1,num("qty")||1),c=s.cu||"$";
+ $("geo").innerHTML=`<b>${G.name}</b><br>Box: ${d.map(x=>x.toFixed(1)).join(" × ")} mm (${sel==="auto"?G.ut:"manual units"})${G.dxf&&!num("th")?"<br>A DXF has no thickness, so 3 mm is assumed. Enter the real value.":""}<br>Thickness used: ${t.toFixed(2)} mm · cut length: ${cl.toFixed(0)} mm · holes: ${ho}${t>20?"<br>This looks too thick for sheet metal. Enter the thickness yourself.":""}`;
+ const kg=L*W*t/1e6*mt.d,nv=!!N&&N.key===$("mt").value+"|"+t+"|"+G.name,pn=$("pn").value==="1",pc=Math.max(1,num("pc")||1),matC=nv?N.sheets*N.price/q:kg*mt.p/Math.max(.1,pn?1:s.ut/100)/(pn?pc:1);
+ const scan=$("sc").value==="1"&&t<=3,part=pn?pc:1,LH=laserRate(),speed=LH.speed*1000*.8*(scan?s.sk:1),cutMin=(cl+(ho+1)*(num("ld")??4))*(1-(num("sh")||0)/100)/part/Math.max(1,speed),pierceMin=(ho+1)/part*(s.pz||0)*(scan?s.sp:1)/60;
+ const laserC=(cutMin+pierceMin)/60*LH.perHour,laserSet=s.ls/60*LH.perHour/q;
+ const brakeMin=bends?(bends*s.bt+s.hd)/60:0,brakeC=brakeMin/60*s.br,brakeSet=bends?s.bs/60*s.br/q:0;
+ const prog=s.pf/q,sub=matC+laserC+laserSet+brakeC+brakeSet+prog,mC=(sub-laserC-laserSet)*s.mg/100,tot=sub+mC;
+ const m=x=>c+x.toFixed(2);
+ $("tot").textContent=m(tot)+" per part";$("per").textContent=`Job total for ${q}: ${m(tot*q)} · part weight ${kg.toFixed(2)} kg`;
+ $("bk").innerHTML=[[nv?`Material (${N.sheets} stock sheet${N.sheets>1?"s":""})`:`Material (${L.toFixed(0)} × ${W.toFixed(0)} × ${t.toFixed(1)} mm)`,matC],[`Laser cutting, ${LH.r.name} (${(cutMin+pierceMin).toFixed(1)} min)`,laserC],["Laser setup (shared)",laserSet],[`Press brake (${bends} bends, ${brakeMin.toFixed(1)} min)`,brakeC],["Brake setup (shared)",brakeSet],["Programming (shared)",prog],["Margin (not on laser)",mC]].map(r=>`<tr><td>${r[0]}</td><td>${m(r[1])}</td></tr>`).join("")}
+["mt","qty","th","bn","bl","bw","cl","ho","un","ld","sh","sc","pn","pc"].forEach(i=>$(i).addEventListener("input",calc));
+let INV=[{m:"Mild steel",t:3,w:1250,l:2500,q:10},{m:"Mild steel",t:3,w:1500,l:3000,q:5}],N=null;
+try{const x=localStorage.getItem("smi");if(x)INV=JSON.parse(x)}catch(e){}
+const si=()=>{try{localStorage.setItem("smi",JSON.stringify(INV))}catch(e){}};
+function invR(){$("inv").innerHTML="<tr><th>Material</th><th>Thick</th><th>Width</th><th>Length</th><th>Qty</th><th></th></tr>"+INV.map((r,i)=>`<tr><td><select data-i="${i}" data-k="m">${Object.keys(S.m).map(k=>`<option${k===r.m?" selected":""}>${k}</option>`).join("")}</select></td>${["t","w","l","q"].map(k=>`<td><input data-i="${i}" data-k="${k}" type="number" step="any" value="${r[k]}"></td>`).join("")}<td><button data-x="${i}">✕</button></td></tr>`).join("")}
+$("inv").addEventListener("input",e=>{const t=e.target;if(t.dataset.i!==undefined){INV[+t.dataset.i][t.dataset.k]=t.dataset.k==="m"?t.value:(+t.value||0);si()}});
+$("inv").addEventListener("click",e=>{const x=e.target.dataset.x;if(x!==undefined){INV.splice(+x,1);si();invR()}});
+$("ia").onclick=()=>{INV.push({m:Object.keys(S.m)[0],t:3,w:1250,l:2500,q:1});si();invR()};
+function grid(x0,y0,W,H,w,h,g,r){const o=[],nx=Math.max(0,Math.floor((W+g)/(w+g))),ny=Math.max(0,Math.floor((H+g)/(h+g)));for(let i=0;i<nx;i++)for(let j=0;j<ny;j++)o.push({x:x0+i*(w+g),y:y0+j*(h+g),r});return{o,nx,ny}}
+function pack(W,H,a,b,g){let best=[];const go=(A,B)=>{const m=grid(0,0,W,H,A[0],A[1],g,A[2]);let o=m.o;if(m.nx&&m.ny){const mx=m.nx*(A[0]+g),my=m.ny*(A[1]+g);o=o.concat(grid(mx,0,W-mx,H,B[0],B[1],g,B[2]).o,grid(0,my,mx,H-my,B[0],B[1],g,B[2]).o)}else o=grid(0,0,W,H,B[0],B[1],g,B[2]).o;if(o.length>best.length)best=o};go(a,b);go(b,a);return best}
+$("nb").onclick=()=>{
+ if(!G||!G.dxf){$("nr").textContent="Nesting needs a DXF file, because a STEP file has no flat outline.";return}
+ const u=$("un").value==="auto"?G.u:+$("un").value,s={...DEF.s,...S.s},mat=$("mt").value,t=num("th")||3,mt=S.m[mat],pw=(G.mx[0]-G.mn[0])*u,ph=(G.mx[1]-G.mn[1])*u,q=Math.max(1,num("qty")||1),pn=$("pn").value==="1",units=pn?Math.ceil(q/Math.max(1,num("pc")||1)):q;
+ let best=null;
+ INV.filter(r=>r.m===mat&&Math.abs(r.t-t)<.06&&r.w>0&&r.l>0).forEach(r=>{const o=pack(r.w,r.l,[pw,ph,0],[ph,pw,1],s.gp);if(!o.length)return;const price=r.w*r.l*r.t/1e6*mt.d*mt.p,sheets=Math.ceil(units/o.length),short=Math.max(0,sheets-r.q),score=(short?1e9:0)+sheets*price;if(!best||score<best.score)best={r,o,price,sheets,short,score}});
+ if(!best){N=null;$("dl").hidden=true;$("nr").textContent=`No ${mat} sheet of ${t} mm in stock that fits this part. Add one under Stock sheets.`;calc();return}
+ N={...best,key:mat+"|"+t+"|"+G.name,units,u};
+ const sh=best.r,per=best.o.length,util=Math.round(units*pw*ph/(best.sheets*sh.w*sh.l)*100);
+ const rc=best.o.map(p=>`<rect x="${p.x}" y="${p.y}" width="${p.r?ph:pw}" height="${p.r?pw:ph}" fill="var(--ac)" fill-opacity=".45" stroke="var(--ac)" stroke-width="${sh.w/400}"/>`).join("");
+ $("nr").innerHTML=`<b>${best.sheets} sheet${best.sheets>1?"s":""}</b> of ${sh.w} × ${sh.l} mm, ${per} parts per sheet, about ${util}% of the sheet area used (part boxes, not true shape).${best.short?`<br><b>Stock is short by ${best.short} sheet${best.short>1?"s":""}.</b>`:""}<svg viewBox="0 0 ${sh.w} ${sh.l}" style="width:100%;max-height:340px;margin-top:8px;border:1px solid var(--bd)"><rect width="${sh.w}" height="${sh.l}" fill="none"/>${rc}</svg>`;
+ $("dl").hidden=false;$("dm").textContent="";calc()};
+function dxfText(){const{u,o,r:sh,sheets,units}=N,R=[],e=(...a)=>R.push(...a),ents=G.dxf.ents,mnx=G.mn[0]*u,mny=G.mn[1]*u,mxy=G.mx[1]*u;let k=0;
+ for(let s=0;s<sheets;s++){const ox=s*(sh.w+200);e(0,"POLYLINE",8,"SHEET",66,1,70,1,10,0,20,0,30,0);[[0,0],[sh.w,0],[sh.w,sh.l],[0,sh.l]].forEach(p=>e(0,"VERTEX",8,"SHEET",10,ox+p[0],20,p[1],30,0));e(0,"SEQEND",8,"SHEET");
+  for(let i=0;i<o.length&&k<units;i++,k++){const p=o[i],ro=p.r,tx=ro?p.x+mxy+ox:p.x-mnx+ox,ty=ro?p.y-mnx:p.y-mny,T=(x,y)=>ro?[-y*u+tx,x*u+ty]:[x*u+tx,y*u+ty];
+   ents.forEach(n=>{if(n.t==="L"){const a=T(n.x1,n.y1),b=T(n.x2,n.y2);e(0,"LINE",8,"CUT",10,a[0],20,a[1],11,b[0],21,b[1])}
+    else if(n.t==="C"){const c=T(n.x,n.y);e(0,"CIRCLE",8,"CUT",10,c[0],20,c[1],40,n.r*u)}
+    else if(n.t==="A"){const c=T(n.x,n.y);e(0,"ARC",8,"CUT",10,c[0],20,c[1],40,n.r*u,50,(n.a1+ro*90)%360,51,(n.a2+ro*90)%360)}
+    else{e(0,"POLYLINE",8,"CUT",66,1,70,n.c?1:0,10,0,20,0,30,0);n.V.forEach(v=>{const a=T(v[0],v[1]);e(0,"VERTEX",8,"CUT",10,a[0],20,a[1],30,0,42,v[2]||0)});e(0,"SEQEND",8,"CUT")}})}}
+ return [0,"SECTION",2,"HEADER",9,"$ACADVER",1,"AC1009",9,"$INSUNITS",70,4,0,"ENDSEC",0,"SECTION",2,"ENTITIES",...R,0,"ENDSEC",0,"EOF"].join("\n")}
+$("dl").onclick=async()=>{try{const d=await window.claude?.use("downloads");if(!d){$("dm").textContent="Downloads are not available in this view.";return}await d.save({filename:"nested-layout.txt",data:dxfText()});$("dm").textContent="Saved as a .txt file. Rename it to .dxf before opening it in your laser software."}catch(x){if(x&&x.code!=="declined")$("dm").textContent="Could not save the file here: "+(x.message||x.code)}};
+invR();
+let PARTS=[],RES=null;
+const esc=s=>String(s).replace(/[&<>"']/g,c=>"&#"+c.charCodeAt(0)+";");
+const area=p=>{let a=0;for(let i=0;i<p.length;i++){const q=p[(i+1)%p.length];a+=p[i][0]*q[1]-q[0]*p[i][1]}return a/2};
+function ptsOf(n,u){
+ const arcP=(cx,cy,r,a1,sw)=>{const m=Math.max(4,Math.ceil(Math.abs(sw)/.17)),p=[];for(let i=0;i<=m;i++){const a=a1+sw*i/m;p.push([(cx+r*Math.cos(a))*u,(cy+r*Math.sin(a))*u])}return p};
+ if(n.t==="L")return{p:[[n.x1*u,n.y1*u],[n.x2*u,n.y2*u]],c:0};
+ if(n.t==="C"){const p=arcP(n.x,n.y,n.r,0,2*Math.PI);p.pop();return{p,c:1}}
+ if(n.t==="A"){let sw=(n.a2-n.a1)*Math.PI/180;if(sw<=0)sw+=2*Math.PI;return{p:arcP(n.x,n.y,n.r,n.a1*Math.PI/180,sw),c:0}}
+ const V=n.V,N=V.length,M=n.c?N:N-1,p=[];if(N<2)return{p,c:0};
+ for(let i=0;i<M;i++){const a=V[i],b=V[(i+1)%N];p.push([a[0]*u,a[1]*u]);if(a[2]){const th=4*Math.atan(a[2]),dx=b[0]-a[0],dy=b[1]-a[1],c=Math.hypot(dx,dy);if(c){const o=c/2*(1-a[2]*a[2])/(2*a[2]),cx=(a[0]+b[0])/2-dy/c*o,cy=(a[1]+b[1])/2+dx/c*o,q=arcP(cx,cy,Math.hypot(a[0]-cx,a[1]-cy),Math.atan2(a[1]-cy,a[0]-cx),th);q.pop();q.shift();q.forEach(z=>p.push(z))}}}
+ if(!n.c)p.push([V[N-1][0]*u,V[N-1][1]*u]);
+ return{p,c:n.c?1:0}}
+function loops(g,u){const out=[],ch=[],tol=.05,k=p=>Math.round(p[0]/tol)+","+Math.round(p[1]/tol);
+ g.dxf.ents.forEach(n=>{const r=ptsOf(n,u);if(r.c)out.push(r.p);else if(r.p.length>1)ch.push(r.p)});
+ const used=ch.map(()=>0);
+ for(let i=0;i<ch.length;i++){if(used[i])continue;used[i]=1;let c=ch[i].slice();
+  for(let f=1;f;){f=0;if(k(c[0])===k(c[c.length-1]))break;const ek=k(c[c.length-1]),sk=k(c[0]);
+   for(let j=0;j<ch.length;j++){if(used[j])continue;const d=ch[j];
+    if(k(d[0])===ek)c=c.concat(d.slice(1));else if(k(d[d.length-1])===ek)c=c.concat(d.slice(0,-1).reverse());else if(k(d[d.length-1])===sk)c=d.slice(0,-1).concat(c);else if(k(d[0])===sk)c=d.slice(1).reverse().concat(c);else continue;
+    used[j]=1;f=1;break}}
+  if(c.length>3&&k(c[0])===k(c[c.length-1]))out.push(c)}
+ return out}
+function mk(name,g,u,qty){const L=loops(g,u),a=L.map(area);let big=0;a.forEach((v,i)=>{if(Math.abs(v)>Math.abs(a[big]))big=i});
+ return{name,g,u,qty,L:L.filter((l,i)=>i===big||Math.abs(a[i])>=400),area:L.length?Math.abs(a[big])-a.reduce((s,v,i)=>i===big?s:s+Math.abs(v),0):0}}
+function spans(L,k,r){const c=Math.round(Math.cos(k*Math.PI/2)),s=Math.round(Math.sin(k*Math.PI/2)),M=L.map(l=>l.map(p=>[p[0]*c-p[1]*s,p[0]*s+p[1]*c]));
+ let ox=1e99,oy=1e99,mx=-1e99,my=-1e99;M.forEach(l=>l.forEach(p=>{ox=Math.min(ox,p[0]);oy=Math.min(oy,p[1]);mx=Math.max(mx,p[0]);my=Math.max(my,p[1])}));
+ const w=Math.ceil((mx-ox)/r)+1,h=Math.ceil((my-oy)/r)+1,rows=[];
+ for(let j=0;j<h;j++){const y=(j+.5)*r+oy,xs=[];M.forEach(l=>{for(let i=0;i<l.length;i++){const a=l[i],b=l[(i+1)%l.length];if((a[1]<=y)!==(b[1]<=y))xs.push(a[0]+(y-a[1])*(b[0]-a[0])/(b[1]-a[1]))}});xs.sort((a,b)=>a-b);const rw=[];for(let q=0;q+1<xs.length;q+=2)rw.push(Math.max(0,Math.floor((xs[q]-ox)/r)),Math.ceil((xs[q+1]-ox)/r));rows.push(rw)}
+ return{w,h,rows,ox,oy,c,s}}
+function place(P,rest,Wm,Hm,r,g){
+ const W=Math.floor(Wm/r),H=Math.floor(Hm/r),occ=new Uint8Array(W*H),pre=new Int32Array((W+1)*H),pl=[],left=[];
+ for(let y=0;y<H;y++)for(let x=0;x<W;x++)if(x<g||y<g||x>=W-g||y>=H-g)occ[y*W+x]=1;
+ const rp=y=>{const b=y*(W+1);pre[b]=0;for(let x=0;x<W;x++)pre[b+x+1]=pre[b+x]+occ[y*W+x]};
+ for(let y=0;y<H;y++)rp(y);
+ const fits=(S,cx,cy)=>{for(let j=0;j<S.h;j++){const b=(cy+j)*(W+1),rw=S.rows[j];for(let q=0;q<rw.length;q+=2)if(pre[b+cx+rw[q+1]]-pre[b+cx+rw[q]])return false}return true};
+ for(const pi of rest){const p=P[pi];let bt=1e9,bk=-1,bx=0,by=0;
+  for(let k=0;k<4;k++){const S=p.sp[k];if(S.w>W||S.h>H)continue;
+   fnd:for(let cy=0;cy+S.h<=H&&cy+S.h<=bt;cy++)for(let cx=0;cx+S.w<=W;cx++)if(fits(S,cx,cy)){if(cy+S.h<bt||(cy+S.h===bt&&cx<bx)){bt=cy+S.h;bk=k;bx=cx;by=cy}break fnd}}
+  if(bk<0){left.push(pi);continue}
+  const S=p.sp[bk];
+  for(let j=0;j<S.h;j++){const rw=S.rows[j];for(let q=0;q<rw.length;q+=2){const a=Math.max(0,bx+rw[q]-g),b=Math.min(W,bx+rw[q+1]+g);for(let yy=Math.max(0,by+j-g);yy<=Math.min(H-1,by+j+g);yy++)for(let x=a;x<b;x++)occ[yy*W+x]=1}}
+  for(let y=Math.max(0,by-g);y<Math.min(H,by+S.h+g);y++)rp(y);
+  pl.push({pi,k:bk,cx:bx,cy:by})}
+ return{pl,left}}
+function fill(P,inst,sr,r,g){let rest=inst.slice();const sheets=[];while(rest.length){const f=place(P,rest,sr.w,sr.l,r,g);if(!f.pl.length)return null;sheets.push(f.pl);rest=f.left}return sheets}
+function getParts(){if(PARTS.length)return PARTS;if(!G||!G.dxf)return[];const u=$("un").value==="auto"?G.u:+$("un").value,pc=Math.max(1,num("pc")||1),q=Math.max(1,num("qty")||1);return[mk(G.name,G,u,$("pn").value==="1"?Math.ceil(q/pc):q)]}
+function runNest(cb){
+ const out=$("nr2"),P=getParts(),s={...DEF.s,...S.s},mat=$("mt").value,t=num("th")||3,mt=S.m[mat];$("dl2").hidden=true;$("ded").hidden=true;
+ if(!P.some(p=>p.L.length)){out.textContent="Add DXF parts on the Multi-part tab, or load a DXF on the Laser pricing tab.";cb&&cb(null);return}
+ const r=Math.max(1,s.gr||4),g=Math.max(1,Math.ceil(s.gp/r)),inst=[];
+ P.forEach((p,i)=>{if(!p.L.length)return;p.sp=[0,1,2,3].map(k=>spans(p.L,k,r));for(let n=0;n<p.qty;n++)inst.push(i)});
+ if(inst.length>400){out.textContent="That is "+inst.length+" parts. Nest up to 400 at a time.";cb&&cb(null);return}
+ inst.sort((a,b)=>P[b].area-P[a].area);out.textContent="Nesting…";
+ setTimeout(()=>{
+  let best=null;
+  INV.filter(x=>x.m===mat&&Math.abs(x.t-t)<=Math.max(.1,t*.04)&&x.w>0&&x.l>0).forEach(x=>{const sh=fill(P,inst,x,r,g);if(!sh)return;const price=x.price>0?x.price:x.w*x.l*x.t/1e6*mt.d*mt.p,short=Math.max(0,sh.length-x.q),score=(short?1e9:0)+sh.length*price;if(!best||score<best.score)best={sr:x,sheets:sh,price,short,score}});
+  if(!best){RES=null;out.textContent=`No ${mat} sheet of ${t} mm in your stock fits these parts. Add one on the Metal Track tab.`;cb&&cb(null);return}
+  RES={...best,r,P,key:PARTS.length?mat+"|"+t+"|"+PARTS.map(p=>p.name+":"+p.qty).join(","):""};
+  if(!PARTS.length)N={key:mat+"|"+t+"|"+G.name,sheets:best.sheets.length,price:best.price};
+  const W=best.sr.w,H=best.sr.l,ar=best.sheets.reduce((a,sh)=>a+sh.reduce((b,q)=>b+P[q.pi].area,0),0),util=Math.round(ar/(best.sheets.length*W*H)*100);
+  const svg=pl=>'<svg viewBox="0 0 '+W+' '+H+'" style="width:100%;max-height:320px;margin-top:8px;border:1px solid var(--bd)"><g transform="translate(0,'+H+') scale(1,-1)">'+pl.map(a=>{const p=P[a.pi],S=p.sp[a.k];return'<path fill-rule="evenodd" fill="var(--ac)" fill-opacity=".45" stroke="var(--ac)" stroke-width="'+(W/500)+'" d="'+p.L.map(l=>'M'+l.map(q=>(q[0]*S.c-q[1]*S.s-S.ox+a.cx*r).toFixed(1)+' '+(q[0]*S.s+q[1]*S.c-S.oy+a.cy*r).toFixed(1)).join('L')+'Z').join('')+'"/>'}).join('')+'</g></svg>';
+  const n=best.sheets.length,sum=`${n} sheet${n>1?"s":""} of ${W} × ${H} mm, about ${util}% of the sheet area used.`;
+  out.innerHTML=`<b>${sum}</b> True shape on a ${r} mm grid.${best.short?`<br><b>Stock is short by ${best.short} sheet${best.short>1?"s":""}.</b>`:""}`+best.sheets.map(svg).join("");
+  $("dl2").hidden=false;$("ded").hidden=!best.sr.id;$("dm2").textContent="";calc();jobQuote();cb&&cb(sum)},30)}
+function dxfNest(){const{sr,sheets,r,P}=RES,R=[],e=(...a)=>R.push(...a);
+ sheets.forEach((pl,si)=>{const x0=si*(sr.w+200);
+  e(0,"POLYLINE",8,"SHEET",66,1,70,1,10,0,20,0,30,0);[[0,0],[sr.w,0],[sr.w,sr.l],[0,sr.l]].forEach(q=>e(0,"VERTEX",8,"SHEET",10,x0+q[0],20,q[1],30,0));e(0,"SEQEND",8,"SHEET");
+  pl.forEach(a=>{const p=P[a.pi],u=p.u,S=p.sp[a.k],T=(x,y)=>[x*u*S.c-y*u*S.s-S.ox+a.cx*r+x0,x*u*S.s+y*u*S.c-S.oy+a.cy*r],d=a.k*90;
+   p.g.dxf.ents.forEach(n=>{if(n.t==="L"){const A=T(n.x1,n.y1),B=T(n.x2,n.y2);e(0,"LINE",8,"CUT",10,A[0],20,A[1],11,B[0],21,B[1])}
+    else if(n.t==="C"){const C=T(n.x,n.y);e(0,"CIRCLE",8,"CUT",10,C[0],20,C[1],40,n.r*u)}
+    else if(n.t==="A"){const C=T(n.x,n.y);e(0,"ARC",8,"CUT",10,C[0],20,C[1],40,n.r*u,50,(n.a1+d)%360,51,(n.a2+d)%360)}
+    else{e(0,"POLYLINE",8,"CUT",66,1,70,n.c?1:0,10,0,20,0,30,0);n.V.forEach(v=>{const A=T(v[0],v[1]);e(0,"VERTEX",8,"CUT",10,A[0],20,A[1],30,0,42,v[2]||0)});e(0,"SEQEND",8,"CUT")}})})});
+ return [0,"SECTION",2,"HEADER",9,"$ACADVER",1,"AC1009",9,"$INSUNITS",70,4,0,"ENDSEC",0,"SECTION",2,"ENTITIES",...R,0,"ENDSEC",0,"EOF"].join("\n")}
+$("nb").onclick=async()=>{await pullStock();$("nr").textContent="Nesting…";runNest(m=>{$("nr").textContent=m?m+" See the Nesting tab for the layout and DXF.":"No stock sheet fits. See the Nesting tab."})};
+$("nb2").onclick=async()=>{await pullStock();runNest()};
+$("dl2").onclick=async()=>{try{const d=await window.claude?.use("downloads");if(!d){$("dm2").textContent="Downloads are not available in this view.";return}await d.save({filename:"nested-layout.txt",data:dxfNest()});$("dm2").textContent="Saved as a .txt file. Rename it to .dxf before opening it in your laser software."}catch(x){if(x&&x.code!=="declined")$("dm2").textContent="Could not save the file here: "+(x.message||x.code)}};
+function plR(){$("pl").innerHTML="<tr><th>Part</th><th>Qty</th><th>Area cm²</th><th></th></tr>"+PARTS.map((p,i)=>`<tr><td>${esc(p.name)}</td><td><input data-p="${i}" type="number" min="1" value="${p.qty}"></td><td>${(p.area/100).toFixed(1)}</td><td><button data-d="${i}">✕</button></td></tr>`).join("")}
+$("pl").addEventListener("input",e=>{const i=e.target.dataset.p;if(i!==undefined){PARTS[+i].qty=Math.max(1,+e.target.value||1);jobQuote()}});
+$("pl").addEventListener("click",e=>{const i=e.target.dataset.d;if(i!==undefined){PARTS.splice(+i,1);plR();jobQuote()}});
+$("mf").onchange=async e=>{$("pm").textContent="";for(const f of e.target.files){try{const g=parseDxf(await f.text()),p=mk(f.name,g,g.u,1);if(!p.L.length)throw new Error("no closed outline found");PARTS.push(p)}catch(x){$("pm").textContent+=f.name+": "+x.message+" "}}e.target.value="";plR();jobQuote()};
+function jobQuote(){
+ if(!PARTS.length){$("mt2").textContent="–";$("mq").innerHTML="";return}
+ const s={...DEF.s,...S.s},mat=$("mt").value,mt=S.m[mat],t=num("th")||3,c=s.cu||"$",lead=num("ld")??4,sh=(num("sh")||0)/100,scan=$("sc").value==="1"&&t<=3,LH=laserRate(),sp=LH.speed*1000*.8*(scan?s.sk:1);
+ let lc=0,qa=0,aa=0;
+ const rows=PARTS.map(p=>{const cut=p.g.dxf.cut*p.u,pz=p.g.dxf.contours,mn=(cut+pz*lead)*(1-sh)/Math.max(1,sp)+pz*(s.pz||0)*(scan?s.sp:1)/60,cost=mn/60*LH.perHour;lc+=cost*p.qty;qa+=p.qty;aa+=p.area*p.qty;return{p,cost}});
+ const key=mat+"|"+t+"|"+PARTS.map(p=>p.name+":"+p.qty).join(","),nested=RES&&RES.key===key,
+  matT=nested?RES.sheets.length*RES.price:aa*t*mt.d/1e6*mt.p/Math.max(.1,s.ut/100),setT=s.ls/60*LH.perHour+s.pf,k=1+s.mg/100,tot=lc+(matT+setT)*k,m=x=>c+x.toFixed(2);
+ $("mt2").textContent=m(tot)+" for the job";
+ $("mq").innerHTML="<tr><th>Part</th><th>Qty</th><th>Each</th></tr>"+rows.map(r=>`<tr><td>${esc(r.p.name)}</td><td>${r.p.qty}</td><td>${m(r.cost+(matT*r.p.area/aa+setT/qa)*k)}</td></tr>`).join("")+`<tr><td colspan="2">Material (${nested?RES.sheets.length+" stock sheet"+(RES.sheets.length>1?"s":""):"estimated, nest to firm up"})</td><td>${m(matT)}</td></tr>`}
+function tab(id){["q","r","p","n","m"].forEach(k=>{$("t-"+k).hidden=k!==id;$("b-"+k).classList.toggle("on",k===id)});if(id==="p")jobQuote()}
+["q","r","p","n","m"].forEach(k=>$("b-"+k).onclick=()=>tab(k));
+const FB="https://inventory-management-336e1-default-rtdb.firebaseio.com";
+try{$("sid").value=localStorage.getItem("smshop")||"MS-336E";$("murl").value=localStorage.getItem("smurl")||$("murl").value}catch(e){}
+const shop=()=>($("sid").value.trim().toUpperCase()||"MS-336E");
+const GA={7:.1793,8:.1644,9:.1495,10:.1345,11:.1196,12:.1046,14:.0747,16:.0598,18:.0478,20:.0359,22:.0299,24:.0239,26:.0179};
+function mtMat(n){const u=(n||"").toUpperCase().trim();if(u.startsWith("CS")||u.includes(" CARBON"))return"Mild steel";if(u.startsWith("SS")||u.includes(" STAINLESS"))return"Stainless 304";if(u.startsWith("ALU")||u.includes(" ALUM"))return"Aluminum 5052";return null}
+function mtThk(n){const u=(n||"").toUpperCase();let m=u.match(/(\d+)\s*GA/);if(m){const g=+m[1];return(GA[g]??(0.2-g*.005))*25.4}m=u.match(/(\d+)\s*\/\s*(\d+)/);if(m)return+m[1]/+m[2]*25.4;m=u.match(/\d*\.\d+|\d+/g);return m?+m[m.length-1]*25.4:0}
+function mtSize(d){const l=(d||"").toLowerCase(),m=l.match(/\d+(\.\d+)?/g);if(!m||m.length<2)return null;const a=+m[0],b=+m[1],f=/mm/.test(l)?1:(/\bin\b|"/.test(l)?25.4:(/ft/.test(l)||!/m/.test(l)?304.8:1000));return[Math.max(a,b)*f,Math.min(a,b)*f]}
+async function pullStock(){const st=$("ms");st.textContent="Reading Metal Track\u2026";
+ try{const r=await fetch(FB+"/shops/"+encodeURIComponent(shop())+"/inventory.json");if(!r.ok)throw new Error("HTTP "+r.status);
+  const d=await r.json()||{},rows=[];let skip=0;
+  Object.entries(d).forEach(([id,it])=>{if(!it||!/^(Sheet Metal|Plate)$/.test(it.category||""))return;
+   const m=mtMat(it.name),sz=mtSize(it.dimensions),t=mtThk(it.name),q=parseFloat(it.quantity)||0;
+   if(!m||!S.m[m]||!sz||!t){skip++;return}
+   const pr=parseFloat(it.price)||0,md=it.pricingMode||"unit";
+   rows.push({m,t:+t.toFixed(2),w:Math.round(sz[1]),l:Math.round(sz[0]),q,id,name:it.name,price:md==="sq"?pr*sz[0]*sz[1]/1e6:md==="total"?(q>0?pr/q:0):pr})});
+  INV=rows;si();invR();st.textContent="Read "+rows.length+" sheet size"+(rows.length===1?"":"s")+" from "+shop()+(skip?", skipped "+skip+" it could not read":"")+".";return true}
+ catch(e){st.textContent="Could not read Metal Track stock ("+e.message+"). Using the list below as it is.";return false}}
+$("rf").onclick=()=>{try{localStorage.setItem("smshop",shop())}catch(e){}pullStock()};
+$("lm").onclick=()=>{try{localStorage.setItem("smurl",$("murl").value);localStorage.setItem("smshop",shop())}catch(e){}$("mtf").src=$("murl").value};
+$("ded").onclick=async()=>{if(!RES||!RES.sr.id)return;const b=$("ded"),lbl="Remove used sheets from Metal Track";if(b.dataset.arm!=="1"){const nn=RES.sheets.length;b.dataset.arm="1";b.textContent="Tap again to remove "+nn+" sheet"+(nn>1?"s":"")+" from stock";setTimeout(()=>{b.dataset.arm="";b.textContent=lbl},4000);return}b.dataset.arm="";b.textContent=lbl;const n=RES.sheets.length,u=FB+"/shops/"+encodeURIComponent(shop())+"/inventory/"+RES.sr.id;
+ try{const cur=parseFloat(await(await fetch(u+"/quantity.json")).json())||0,nq=Math.max(0,cur-n);
+  
+  const r=await fetch(u+".json",{method:"PATCH",headers:{"Content-Type":"application/json"},body:JSON.stringify({quantity:String(nq)})});if(!r.ok)throw new Error("HTTP "+r.status);
+  $("dm2").textContent="Metal Track stock updated to "+nq+".";$("ded").hidden=true;pullStock()}
+ catch(e){$("dm2").textContent="Could not update Metal Track: "+e.message}};
+if(/^https?:/.test(location.protocol)){pullStock();$("lm").onclick()}
+const C=(n,g,z,p,sp,k=.55,c=15)=>({name:n,gas:g,nozzle:z,pressure:p,speed:sp,constant:k,consumables:c});
+const RC0=[C("18 gauge CS · O2","O2",1.2,1.23,2),C("18 gauge CS · N2","N2",1.4,10,18),C("16 gauge CS · N2","N2",1.4,10,16),C("16 gauge CS · O2","O2",1.2,.8,2),C("14 gauge CS · N2","N2",1.4,10,14),C("13 gauge CS · N2","N2",1.4,10,13),C("12 gauge CS · N2","N2",1.4,10,12),C("10 gauge CS · O2","O2",1.2,.8,2),C("10 gauge CS · N2","N2",1.6,10,4),C("3/16” CS · O2","O2",1.2,.8,2),C("3/16” CS · N2","N2",3,10,7.5),C("1/4” CS · O2","O2",1.2,.95,2),C("1/4” CS · N2","N2",1.6,10,2.5),C("3/8” CS · O2","O2",1.2,1.05,1.25),C("1/2” CS 1.2 · O2","O2",1.2,1.15,1.1),C("1/2” CS 1.8 · O2","O2",1.8,.7,1.1),C("5/8” CS · O2","O2",1.4,1.15,.95),C("3/4” CS · O2","O2",1.6,.82,.78),C("1” CS 1.2 · O2","O2",1.2,5,.485),C("1” CS 1.8 Better · O2","O2",1.8,1.5,.7),C("1” CS 1.8 · O2","O2",1.8,1.3,.25),C("1” CS 1.6 ZZ · O2","O2",1.6,.55,.35,.55,100),C("1” CS 1.6 Way · O2","O2",1.6,.85,.42,.55,100),C("1-1/4” CS · O2","O2",2,.55,.15),C("Cut film · N2","N2",1.6,10,15,.6),
+C("20 gauge SS · N2","N2",1.4,10,15,.6),C("18 gauge SS · N2","N2",1.4,10,25,.6),C("16 gauge SS · N2","N2",1.4,10,15,.6),C("14 gauge SS · N2","N2",1.6,10,10,.6),C("12 gauge SS · N2","N2",1.6,10,6,.6),C("10 gauge SS · N2","N2",2,10,8,.6),C("3/16” SS · N2","N2",2,10,5,.6),C("1/4” SS · N2","N2",2,10,3,.6),C("3/8” SS · N2","N2",3,10,1.5,.6),C("1/2” SS · N2","N2",3,10,.8,.6),C("1-1/8” SS · N2","N2",3,10,.25,.6),
+C("16 gauge AL · N2","N2",1.4,10,9,.6),C("10 gauge AL · N2","N2",1.6,10,6,.6),C("3/16” AL · N2","N2",2,10,3.5,.6),C("1/4” AL · N2","N2",2,10,2.5,.6),C("3/8” AL · N2","N2",3,10,1.2,.6),C("1/2” AL · N2","N2",3,10,.6,.6)];
+let RCP=JSON.parse(JSON.stringify(RC0));
+try{const x=localStorage.getItem("smrc");if(x)RCP=JSON.parse(x)}catch(e){}
+const rcS=()=>{try{localStorage.setItem("smrc",JSON.stringify(RCP))}catch(e){}};
+const GAX={7:.1793,8:.1644,9:.1495,10:.1345,11:.1196,12:.1046,13:.0897,14:.0747,15:.0673,16:.0598,18:.0478,20:.0359,22:.0299,24:.0239,26:.0179};
+const GT={CS:{20:.0359,18:.0478,16:.0598,14:.0747,13:.0897,12:.1046,10:.1345},SS:{20:.0375,18:.048,16:.06,14:.075,12:.105,10:.135},AL:{16:.0508,10:.1019}};
+const rcMat=n=>(n.toUpperCase().match(/\b(CS|SS|AL)\b/)||[])[1]||"OT";
+const mcode=m=>/stain|^ss/i.test(m)?"SS":/alum|^al/i.test(m)?"AL":"CS";
+function rcThk(n){const m=rcMat(n);if(m==="OT")return null;let x=n.match(/(\d+)\s*gauge\b/i);if(x){const gv=GT[m][+x[1]]??GAX[+x[1]];return gv?gv*25.4:null}x=n.match(/(\d+)\s*-\s*(\d+)\s*\/\s*(\d+)|(\d+)\s*\/\s*(\d+)/);if(x)return(x[1]?+x[1]+x[2]/x[3]:x[4]/x[5])*25.4;x=n.match(/\b(\d*\.\d+)\s*(?:in|inch|”|")/i);if(x)return+x[1]*25.4;x=n.match(/\b(\d+)\s*(?:”|")/);return x?+x[1]*25.4:null}
+const MO={CS:0,SS:1,AL:2,OT:3},rcCmp=(a,b)=>MO[rcMat(a.name)]-MO[rcMat(b.name)]||(rcThk(a.name)??1e9)-(rcThk(b.name)??1e9)||a.name.localeCompare(b.name);
+function laserRate(){const s={...DEF.s,...S.s},r=RCP[+$("rcp").value]||RCP[0],o2=r.gas==="O2",flow=Math.PI*(r.nozzle/2)**2*(r.pressure+1.013)*gk(r),
+ hourly=s.oh+flow*((o2?s.g2:s.gn)/(o2?233.6:200))+45*s.el+r.consumables+(o2?s.t2:s.tn)/160+250/80+s.mc/Math.max(1,s.mh);
+ return{r,speed:r.speed,flow,hourly,perHour:hourly*s.mk}}
+function rcR(){const cur=$("rcp").value,code=mcode($("mt").value);
+ const o=RCP.map((r,i)=>({r,i,m:rcMat(r.name),t:rcThk(r.name)})).sort((a,b)=>(a.m===code?0:1)-(b.m===code?0:1)||(a.t??99999)-(b.t??99999)||a.r.name.localeCompare(b.r.name));
+ $("rcp").innerHTML=o.map(x=>`<option value="${x.i}">${esc(x.r.name)}</option>`).join("");if(cur!==""&&RCP[+cur])$("rcp").value=cur}
+function autoRc(){const code=mcode($("mt").value),t=num("th")||3;rcR();let b=-1,bd=1e9;
+ RCP.forEach((r,i)=>{const x=rcThk(r.name);if(rcMat(r.name)===code&&x!=null&&Math.abs(x-t)<bd-1e-9){bd=Math.abs(x-t);b=i}});
+ if(b>=0)$("rcp").value=b;calc()}
+let RE=-1,RD=null;
+const gk=r=>r.gas==="O2"?.55:.6;
+function rctR(){const cell=(r,k,i)=>i===RE?`<input data-k="${k}" type="number" step="any" value="${RD[k]}">`:r[k];
+ $("rct").innerHTML="<tr><th>Recipe</th><th>Gas</th><th>Nozzle mm</th><th>Bar</th><th>m/min</th><th>Const</th><th>Cons $/h</th><th></th></tr>"+RCP.map((r,i)=>{const ed=i===RE;
+  return `<tr><td>${ed?`<input data-k="name" value="${esc(RD.name)}">`:esc(r.name)}</td><td>${r.gas}</td><td>${cell(r,"nozzle",i)}</td><td>${cell(r,"pressure",i)}</td><td>${cell(r,"speed",i)}</td><td>${gk(r)}</td><td>${cell(r,"consumables",i)}</td><td>${ed?`<button data-rs="${i}">Save</button> <button data-rc="${i}">Cancel</button> <button data-rx="${i}">Delete</button>`:`<button data-re="${i}">Edit</button>`}</td></tr>`}).join("")}
+$("rct").addEventListener("input",e=>{const k=e.target.dataset.k;if(RD&&k)RD[k]=k==="name"?e.target.value:(+e.target.value||0)});
+$("rct").addEventListener("click",e=>{const b=e.target.closest("button");if(!b)return;const d=b.dataset;
+ if(d.re!==undefined){RE=+d.re;RD={...RCP[RE]};rctR();return}
+ if(d.rc!==undefined){RE=-1;RD=null;rctR();return}
+ if(d.rs!==undefined){const n=(RD.name||"").trim();
+  if(!n||RD.nozzle<=0||RD.speed<=0){$("rm").textContent="A recipe needs a name, a nozzle size above 0 and a speed above 0.";return}
+  if(RCP.some((r,j)=>j!==RE&&r.name.toLowerCase()===n.toLowerCase())){$("rm").textContent="A recipe with that name already exists.";return}
+  const sel=RCP[+$("rcp").value],tgt=RCP[RE];Object.assign(tgt,RD,{name:n,constant:gk(tgt)});RE=-1;RD=null;RCP.sort(rcCmp);rcS();rctR();rcR();const j=RCP.indexOf(sel);if(j>=0)$("rcp").value=j;calc();$("rm").textContent="Saved "+n+".";return}
+ if(d.rx!==undefined){if(b.dataset.arm!=="1"){b.dataset.arm="1";b.textContent="Delete?";setTimeout(()=>{if(b.isConnected){b.dataset.arm="";b.textContent="Delete"}},3000);return}
+  RCP.splice(+d.rx,1);RE=-1;RD=null;rcS();rctR();autoRc()}});
+$("ra").onclick=()=>{const n=$("nrn").value.trim(),g=$("nrg").value,z=+$("nrz").value,pr=+$("nrp").value,sp=+$("nrs").value,c=+$("nrc").value||0;
+ if(!n||z<=0||sp<=0){$("rm").textContent="Enter a name, a nozzle size above 0 and a speed above 0.";return}
+ if(RCP.some(r=>r.name.toLowerCase()===n.toLowerCase())){$("rm").textContent="A recipe with that name already exists.";return}
+ const sel=RCP[+$("rcp").value];RCP.push(C(n,g,z,pr,sp,g==="O2"?.55:.6,c));RCP.sort(rcCmp);rcS();rctR();rcR();const j=RCP.indexOf(sel);if(j>=0)$("rcp").value=j;calc();$("nrn").value="";$("rm").textContent="Added "+n+" and sorted it into the list."};
+$("rcp").addEventListener("input",calc);
+["mt","th"].forEach(i=>$(i).addEventListener("input",autoRc));
+build();RCP.sort(rcCmp);rctR();rcR();autoRc();
+</script>
+</body>
+</html>
